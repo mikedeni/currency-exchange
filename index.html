@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Currency Exchange</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { mono: ['JetBrains Mono', 'Courier New', 'monospace'] }
+        }
+      }
+    }
+  </script>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+</head>
+<body class="bg-white text-black font-mono min-h-screen flex flex-col items-center justify-center p-6">
+
+  <div class="w-full max-w-md">
+    <div class="mb-8">
+      <h1 class="text-2xl font-semibold tracking-tight">currency exchange</h1>
+      <p class="text-xs text-gray-400 mt-1">live rates · no api key required</p>
+    </div>
+
+    <div class="space-y-4">
+      <!-- Amount input -->
+      <div class="border border-gray-200 rounded-sm">
+        <label class="block text-xs text-gray-400 px-3 pt-2">amount</label>
+        <input
+          id="amount"
+          type="number"
+          value="1"
+          min="0"
+          class="w-full px-3 pb-2 pt-1 text-xl font-semibold bg-transparent outline-none focus:ring-0"
+        />
+      </div>
+
+      <!-- From currency -->
+      <div class="border border-gray-200 rounded-sm">
+        <label class="block text-xs text-gray-400 px-3 pt-2">from</label>
+        <select id="from" class="w-full px-3 pb-2 pt-1 text-sm font-medium bg-transparent outline-none cursor-pointer">
+          <option value="">loading currencies...</option>
+        </select>
+      </div>
+
+      <!-- Swap button -->
+      <div class="flex justify-center">
+        <button
+          id="swap"
+          class="text-xs text-gray-400 hover:text-black transition-colors border border-gray-200 rounded-sm px-4 py-1.5 hover:border-black"
+        >
+          ⇅ swap
+        </button>
+      </div>
+
+      <!-- To currency -->
+      <div class="border border-gray-200 rounded-sm">
+        <label class="block text-xs text-gray-400 px-3 pt-2">to</label>
+        <select id="to" class="w-full px-3 pb-2 pt-1 text-sm font-medium bg-transparent outline-none cursor-pointer">
+          <option value="">loading currencies...</option>
+        </select>
+      </div>
+
+      <!-- Convert button -->
+      <button
+        id="convert"
+        class="w-full py-3 text-sm font-medium border border-black rounded-sm hover:bg-black hover:text-white transition-colors"
+      >
+        convert
+      </button>
+    </div>
+
+    <!-- Result -->
+    <div id="result" class="mt-6 hidden">
+      <div class="border border-gray-100 bg-gray-50 rounded-sm p-4">
+        <p class="text-xs text-gray-400 mb-1">result</p>
+        <p id="result-value" class="text-2xl font-semibold tracking-tight"></p>
+        <p id="result-rate" class="text-xs text-gray-400 mt-1"></p>
+      </div>
+    </div>
+
+    <!-- Error -->
+    <div id="error" class="mt-4 hidden">
+      <p id="error-msg" class="text-xs text-red-500"></p>
+    </div>
+
+    <!-- Date footer -->
+    <p id="rate-date" class="text-xs text-gray-300 mt-6"></p>
+  </div>
+
+  <script>
+    const API_BASE = 'https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1';
+    const FALLBACK  = 'https://latest.currency-api.pages.dev/v1';
+
+    let currencies = {};
+
+    async function fetchJSON(path) {
+      try {
+        const r = await fetch(API_BASE + path);
+        if (!r.ok) throw new Error();
+        return r.json();
+      } catch {
+        const r = await fetch(FALLBACK + path);
+        return r.json();
+      }
+    }
+
+    async function loadCurrencies() {
+      const data = await fetchJSON('/currencies.json');
+      currencies = data;
+      const codes = Object.keys(data).sort();
+
+      const defaults = { from: 'usd', to: 'thb' };
+      ['from', 'to'].forEach(id => {
+        const sel = document.getElementById(id);
+        sel.innerHTML = codes.map(c =>
+          `<option value="${c}" ${c === defaults[id] ? 'selected' : ''}>${c.toUpperCase()} — ${data[c]}</option>`
+        ).join('');
+      });
+    }
+
+    async function convert() {
+      const amount = parseFloat(document.getElementById('amount').value);
+      const from   = document.getElementById('from').value;
+      const to     = document.getElementById('to').value;
+
+      hideError();
+
+      if (!amount || !from || !to) return showError('fill all fields');
+      if (from === to) {
+        showResult(amount, from, to, 1, null);
+        return;
+      }
+
+      document.getElementById('convert').textContent = 'loading...';
+      document.getElementById('convert').disabled = true;
+
+      try {
+        const data = await fetchJSON(`/currencies/${from}.json`);
+        const rate  = data[from][to];
+        if (!rate) throw new Error(`no rate for ${to}`);
+
+        const date = data.date;
+        showResult(amount * rate, from, to, rate, date);
+      } catch (e) {
+        showError(e.message || 'fetch failed');
+      } finally {
+        document.getElementById('convert').textContent = 'convert';
+        document.getElementById('convert').disabled = false;
+      }
+    }
+
+    function showResult(value, from, to, rate, date) {
+      const el = document.getElementById('result');
+      document.getElementById('result-value').textContent =
+        `${value.toLocaleString('en-US', { maximumFractionDigits: 6 })} ${to.toUpperCase()}`;
+      document.getElementById('result-rate').textContent =
+        `1 ${from.toUpperCase()} = ${rate} ${to.toUpperCase()}`;
+      if (date) document.getElementById('rate-date').textContent = `rates as of ${date}`;
+      el.classList.remove('hidden');
+    }
+
+    function showError(msg) {
+      document.getElementById('error-msg').textContent = msg;
+      document.getElementById('error').classList.remove('hidden');
+    }
+
+    function hideError() {
+      document.getElementById('error').classList.add('hidden');
+      document.getElementById('result').classList.add('hidden');
+    }
+
+    document.getElementById('convert').addEventListener('click', convert);
+    document.getElementById('amount').addEventListener('keydown', e => e.key === 'Enter' && convert());
+
+    document.getElementById('swap').addEventListener('click', () => {
+      const from = document.getElementById('from');
+      const to   = document.getElementById('to');
+      const tmp  = from.value;
+      from.value = to.value;
+      to.value   = tmp;
+      hideError();
+    });
+
+    loadCurrencies();
+  </script>
+</body>
+</html>
